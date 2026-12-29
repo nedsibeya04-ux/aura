@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>AURA</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#5b3fd9"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#667085;--bd:#e3e6ec;--ac:#5b3fd9;--ok:#0f8a5f;--bad:#c4372c;--warn:#b7791f}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--tx:#eef0f5;--mut:#9aa3b5;--bd:#2a3040;--ac:#8f7bff;--ok:#38c595;--bad:#ff7a6e;--warn:#e8b252}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd);padding-top:max(12px,env(safe-area-inset-top))}
+.logo{font-weight:800;letter-spacing:.12em;color:var(--ac);font-size:18px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:13px 0;font:12px system-ui;cursor:pointer}nav button.on{color:var(--ac);font-weight:700}
+main{max-width:900px;margin:0 auto;padding:16px 14px 100px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:14px}.grid .card{margin:0}
+.k{color:var(--mut);font-size:13px}.v{font-size:22px;font-weight:700}h2{margin:0 0 10px;font-size:18px}h3{margin:0 0 8px;font-size:15px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:16px system-ui}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+.btn{background:var(--ac);color:#fff;border:0;padding:11px 14px;border-radius:8px;cursor:pointer;font:15px system-ui}.btn.g{background:none;color:var(--tx);border:1px solid var(--bd)}.btn.ok{background:var(--ok)}.btn.bad{background:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>.btn{flex:1}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:7px 8px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+.alert{border-left:4px solid var(--warn);padding:8px 12px;margin:8px 0;background:var(--bg);border-radius:6px}.alert.hi{border-color:var(--bad)}.mut{color:var(--mut)}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--bd);color:var(--mut)}
+#toast{position:fixed;top:60px;left:12px;right:12px;background:var(--bad);color:#fff;padding:10px 14px;border-radius:8px;z-index:9;display:none}
+.bars{display:flex;align-items:flex-end;gap:8px;height:130px}.bars>div{flex:1;text-align:center;font-size:11px;color:var(--mut)}.bars i{display:block;border-radius:4px 4px 0 0;background:var(--ac)}
+</style></head><body>
+<header><span class="logo">AURA</span><span class="mut" id="biz"></span></header>
+<div id="toast"></div><main id="app"></main><nav id="nav"></nav>
+<script>
+const KEY="aura_phone_v1",$=q=>document.querySelector(q),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let S=(()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}})()||{biz:{name:"My shop",cur:"N$"},products:[],moves:[],tx:[],notes:[],lastExport:null};
+let tab="home",editTx=null,editP=null,act=null,inst=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast("Could not save: phone storage is full or blocked")}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6),cur=()=>S.biz.cur;
+const fmt=c=>{const v=c/100;return cur()+" "+(Number.isInteger(v)?v.toLocaleString("en"):v.toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2}))};
+const cents=x=>Math.round(parseFloat(x)*100),q2=cents;
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const since=()=>{const d=new Date();d.setDate(d.getDate()-30);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";setTimeout(()=>t.style.display="none",3500)}
+const stock=id=>S.moves.filter(m=>m.pid===id).reduce((a,m)=>a+m.q,0);
+function pstat(p){const sm=S.moves.filter(m=>m.pid===p.id&&m.k==="sale"&&m.date>=since()),sold=-sm.reduce((a,m)=>a+m.q,0),rev=sm.reduce((a,m)=>a+m.amt,0),st=stock(p.id);
+ const avg=sold>0&&rev>0?rev/(sold/100):null;
+ return{st,sold,rev,avg,days:sold>0&&st>0?Math.round(st/(sold/30)):null,status:st<=0?"out":st<=p.low*100?"low":"ok",real:avg!=null?(rev-sold/100*p.cost)/rev*100:null}}
+function months(){const m={};S.tx.forEach(t=>{const k=t.date.slice(0,7);m[k]=m[k]||{i:0,e:0};t.type==="income"?m[k].i+=t.amt:m[k].e+=t.amt});return m}
+function alerts(){const m=months(),ks=Object.keys(m).sort(),o=[];
+ if(ks.length>=2){const c=ks.at(-1),p=ks.at(-2),a=m[c],b=m[p];
+  if(b.i&&a.i<b.i*.95)o.push({hi:a.i<b.i*.85,t:`Income in ${c} is ${Math.round((1-a.i/b.i)*100)}% below ${p}.`,w:`${fmt(a.i)} vs ${fmt(b.i)}.`});
+  if(b.e&&a.e>b.e*1.1)o.push({hi:a.e>b.e*1.25,t:`Spending rose ${Math.round((a.e/b.e-1)*100)}% against ${p}.`,w:`${fmt(a.e)} vs ${fmt(b.e)}.`});
+  if(a.e>a.i)o.push({hi:true,t:`Spending is higher than income in ${c}.`,w:`Net ${fmt(a.i-a.e)}.`})}
+ S.products.forEach(p=>{const s=pstat(p);if(s.status==="out")o.push({hi:true,t:`${p.name} is out of stock.`,w:`${s.sold/100} sold in the last 30 days.`});
+  else if(s.status==="low")o.push({t:`${p.name} is running low.`,w:`${s.st/100} left (warning level ${p.low})`+(s.days?`, about ${s.days} days of stock.`:".")})});
+ return o}
+function home(){let i=0,e=0;S.tx.forEach(t=>t.type==="income"?i+=t.amt:e+=t.amt);const m=months(),ks=Object.keys(m).sort(),mx=Math.max(1,...ks.map(k=>Math.max(m[k].i,m[k].e))),al=alerts();
+ const old=(S.tx.length||S.products.length)&&(!S.lastExport||(Date.now()-new Date(S.lastExport))/864e5>14);
+ return `${old?`<div class="alert hi"><b>Back up your data</b><br><small>It is saved only on this phone. Open More and tap Export backup.</small></div>`:""}
+<div class="grid"><div class="card"><div class="k">Income</div><div class="v">${fmt(i)}</div></div><div class="card"><div class="k">Spending</div><div class="v">${fmt(e)}</div></div>
+<div class="card"><div class="k">Profit</div><div class="v" style="color:var(--${i>=e?"ok":"bad"})">${fmt(i-e)}</div></div><div class="card"><div class="k">Stock to check</div><div class="v">${S.products.filter(p=>pstat(p).status!=="ok").length}</div></div></div>
+<div class="card"><h3>Month by month</h3>${ks.length?`<div class="bars">${ks.map(k=>`<div><span style="display:flex;gap:2px;align-items:flex-end;height:105px"><i style="flex:1;height:${m[k].i/mx*100}%"></i><i style="flex:1;background:var(--warn);height:${m[k].e/mx*100}%"></i></span>${k.slice(2)}</div>`).join("")}</div><p class="mut">Purple income · amber spending</p>`:'<p class="mut">Add entries in Money to see this.</p>'}</div>
+<div class="card"><h3>Alerts</h3>${al.length?al.map(a=>`<div class="alert ${a.hi?"hi":""}"><b>${esc(a.t)}</b><br><small class="mut">Why: ${esc(a.w)}</small></div>`).join(""):'<p class="mut">Nothing unusual.</p>'}</div>`}
+function money(){const e=S.tx.find(t=>t.id===editTx)||{},cats=[...new Set(S.tx.map(t=>t.cat).filter(Boolean))],L=S.tx.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,80);
+ return `<div class="card"><h2>${editTx?"Edit entry":"Add entry"}</h2><label>Type</label><select id="ft"><option value="income" ${e.type!=="expense"?"selected":""}>Income (money in)</option><option value="expense" ${e.type==="expense"?"selected":""}>Spending (money out)</option></select>
+<label>Amount</label><input id="fa" type="number" inputmode="decimal" value="${e.amt!=null?e.amt/100:""}"><label>Category</label><input id="fc" list="cats" value="${esc(e.cat||"")}" placeholder="Sales, Stock, Transport…"><datalist id="cats">${cats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
+<label>Note (optional)</label><input id="fd" value="${esc(e.desc||"")}"><label>Date</label><input id="fx" type="date" value="${e.date||today()}">
+<p class="row"><button class="btn" onclick="saveTx()">${editTx?"Save changes":"Add"}</button>${editTx?'<button class="btn g" onclick="editTx=null;render()">Cancel</button>':""}</p></div>
+<div class="card scroll"><h3>Entries (${S.tx.length})</h3><table><tr><th>Date</th><th>What</th><th>Amount</th><th></th></tr>${L.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.cat||t.desc)}</td><td style="color:var(--${t.type==="income"?"ok":"bad"})">${t.type==="income"?"+":"−"}${fmt(t.amt)}</td><td><button class="btn g" style="padding:4px 8px" onclick="editTx='${t.id}';render();scrollTo(0,0)">Edit</button> <button class="btn g" style="padding:4px 8px" onclick="delTx('${t.id}')">Delete</button></td></tr>`).join("")}</table></div>`}
+function saveTx(){const a=cents($("#fa").value);if(isNaN(a)||a<0)return toast("Enter an amount");const o={type:$("#ft").value,amt:a,cat:$("#fc").value.trim(),desc:$("#fd").value.trim(),date:$("#fx").value||today()};
+ if(editTx)Object.assign(S.tx.find(t=>t.id===editTx),o);else S.tx.push({id:uid(),...o});editTx=null;save();render()}
+function delTx(id){if(!confirm("Delete this entry?"))return;S.tx=S.tx.filter(t=>t.id!==id);save();render()}
+const col={ok:"ok",low:"warn",out:"bad"},lab={ok:"In stock",low:"Low",out:"Out"};
+function stockV(){const P=S.products,val=P.reduce((a,p)=>a+stock(p.id)/100*p.cost,0),e=P.find(p=>p.id===editP)||{};
+ return `<div class="grid"><div class="card"><div class="k">Products</div><div class="v">${P.length}</div></div><div class="card"><div class="k">Stock value (cost)</div><div class="v">${fmt(Math.round(val))}</div></div></div>
+${P.length?"":`<div class="card"><h3>Starting a refill shop?</h3><p class="mut">One tap adds "Refill liquid (ml)" at ${cur()} 20 per ml with quick prices Half pod 20 and Full pod 40. Then tap Restock and enter 30 (ml) and 350 (total paid).</p><p><button class="btn" onclick="quickStart()">Set up refill product</button></p></div>`}
+<details class="card"><summary><b>Money helper</b> <span class="mut">· price, budget &amp; break-even</span></summary><p class="mut">Fill in what you know. Leave the rest empty.</p>
+<label>Cost of one item</label><input id="mc" type="number" inputmode="decimal"><label>Selling price (or leave empty and use a margin)</label><input id="mpr" type="number" inputmode="decimal">
+<label>Profit margin you want, % (optional)</label><input id="mm" type="number" inputmode="decimal"><label>Money you can spend</label><input id="mb" type="number" inputmode="decimal"><label>Other costs (printing, packaging…)</label><input id="mo" type="number" inputmode="decimal">
+<p><button class="btn" onclick="calc()">Calculate</button></p><div id="mh"></div></details>
+<details class="card" ${editP?"open":""}><summary><b>${editP?"Edit product":"Add product"}</b></summary><label>Name</label><input id="pn" value="${esc(e.name||"")}">
+<label>Selling price per unit</label><input id="pp" type="number" inputmode="decimal" value="${e.price!=null?e.price/100:""}"><label>Cost per unit</label><input id="pc" type="number" inputmode="decimal" value="${e.cost!=null?(Math.round(e.cost)/100):""}">
+<label>Warn me when stock is at or below</label><input id="pl" type="number" inputmode="decimal" value="${e.low??5}"><label>Quick prices (optional)</label><input id="pq" value="${esc((e.quick||[]).map(q=>q.l+"="+q.a/100).join(", "))}" placeholder="Half pod=20, Full pod=40">
+${editP?"":'<label>Stock you have now</label><input id="po" type="number" inputmode="decimal" value="0">'}
+<p class="row"><button class="btn" onclick="saveProd()">${editP?"Save changes":"Add product"}</button>${editP?'<button class="btn g" onclick="editP=null;render()">Cancel</button>':""}</p></details>${P.map(card).join("")}`}
+function card(p){const s=pstat(p),pr=p.price-p.cost;return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(p.name)}</b><span class="tag" style="color:var(--${col[s.status]})">${lab[s.status]}</span></div><div class="v">${s.st/100} <span class="k">in stock</span></div>
+<div class="k">Price ${fmt(p.price)} · cost ${fmt(Math.round(p.cost))} · sold ${s.sold/100} in 30 days${s.days!=null?` · about ${s.days} days left`:""}</div>
+<div class="k">Profit per unit ${fmt(Math.round(pr))}${p.price>0?` (${(pr/p.price*100).toFixed(1)}% margin)`:""}</div>
+${s.avg!=null?`<div class="k"><b>Actually charged:</b> ${fmt(Math.round(s.avg))} per unit on average · real margin ${s.real.toFixed(1)}%</div>`:""}
+${act&&act.id===p.id?actForm(p):`<div class="row" style="margin-top:8px"><button class="btn" onclick="act={id:'${p.id}',kind:'sale'};render()">Sell</button><button class="btn g" onclick="act={id:'${p.id}',kind:'restock'};render()">Restock</button><button class="btn g" onclick="act={id:'${p.id}',kind:'adjust'};render()">Adjust</button></div>
+<div class="row" style="margin-top:6px"><button class="btn g" onclick="editP='${p.id}';render();scrollTo(0,0)">Edit</button><button class="btn g" onclick="delProd('${p.id}')">Delete</button></div>`}</div>`}
+function actForm(p){const k=act.kind;return `<div style="margin-top:8px">${k==="sale"&&p.quick&&p.quick.length?`<p class="mut" style="margin-bottom:4px">Tap a quick price, then enter the amount used:</p><div class="row">${p.quick.map(q=>`<button class="btn g" onclick="$('#at').value=${q.a/100}">${esc(q.l)} · ${fmt(q.a)}</button>`).join("")}</div>`:""}
+<label>${k==="adjust"?"Change in units (use − for a loss, e.g. -1)":k==="sale"?"Units used (for example ml)":"Units bought (for example 30)"}</label><input id="aq" type="number" inputmode="decimal">
+${k==="sale"?`<label>Total charged (leave empty to use price × units)</label><input id="at" type="number" inputmode="decimal">`:""}${k==="restock"?`<label>Total paid (leave empty to use cost × units)</label><input id="at" type="number" inputmode="decimal">`:""}
+${k==="adjust"?'<label>Reason (optional)</label><input id="an" placeholder="damaged, stock count…">':""}<p class="row"><button class="btn" onclick="doAct('${p.id}')">Confirm</button><button class="btn g" onclick="act=null;render()">Cancel</button></p></div>`}
+function doAct(id){const p=S.products.find(x=>x.id===id),k=act.kind,q=q2($("#aq").value),d=today();if(!q||isNaN(q))return toast("Enter a quantity");
+ const tot=$("#at")?cents($("#at").value):NaN;
+ if(k==="sale"){if(q<0)return toast("Quantity must be more than 0");if(stock(id)<q)return toast(`Only ${stock(id)/100} in stock`);const amt=isNaN(tot)?Math.round(q/100*p.price):tot;
+  S.moves.push({id:uid(),pid:id,date:d,k,q:-q,amt});if(amt>0)S.tx.push({id:uid(),date:d,type:"income",cat:"Sales",desc:`${p.name} x${q/100}`,amt})}
+ else if(k==="restock"){if(q<0)return toast("Quantity must be more than 0");const amt=isNaN(tot)?Math.round(q/100*p.cost):tot;if(amt>0)p.cost=amt/(q/100);
+  S.moves.push({id:uid(),pid:id,date:d,k,q,amt});if(amt>0)S.tx.push({id:uid(),date:d,type:"expense",cat:"Stock",desc:`Restock ${p.name} x${q/100}`,amt})}
+ else{if(stock(id)+q<0)return toast("That would make stock negative");S.moves.push({id:uid(),pid:id,date:d,k,q,amt:0,note:($("#an").value||"").trim()})}
+ act=null;save();render()}
+function saveProd(){const n=$("#pn").value.trim();if(!n)return toast("Enter a name");const pc=cents($("#pp").value)||0,cc=cents($("#pc").value)||0,lw=parseFloat($("#pl").value),low=isNaN(lw)?5:lw;
+ const quick=$("#pq").value.split(/[;,\n]/).map(s=>{const i=s.lastIndexOf("=");if(i<1)return null;const a=cents(s.slice(i+1));return isNaN(a)||a<0?null:{l:s.slice(0,i).trim().slice(0,40),a}}).filter(Boolean).slice(0,6);
+ if(editP){Object.assign(S.products.find(p=>p.id===editP),{name:n,price:pc,cost:cc,low,quick});editP=null}
+ else{const id=uid(),o=q2($("#po").value);S.products.push({id,name:n,price:pc,cost:cc,low,quick});if(o>0)S.moves.push({id:uid(),pid:id,date:today(),k:"restock",q:o,amt:0,note:"Opening stock"})}
+ save();render()}
+function delProd(id){if(!confirm("Delete this product and its stock history? Money entries stay."))return;S.products=S.products.filter(p=>p.id!==id);S.moves=S.moves.filter(m=>m.pid!==id);save();render()}
+function quickStart(){S.products.push({id:uid(),name:"Refill liquid (ml)",price:2000,cost:0,low:5,quick:[{l:"Half pod",a:2000},{l:"Full pod",a:4000}]});save();render()}
+function calc(){const g=id=>{const v=parseFloat($(id).value);return isNaN(v)?null:v},out=h=>$("#mh").innerHTML=h;let cost=g("#mc"),price=g("#mpr"),mg=g("#mm"),bud=g("#mb"),oth=g("#mo")||0;
+ if(!cost||cost<=0)return out('<p class="mut">Enter the cost of one item.</p>');
+ const n=[],f=x=>cur()+" "+(Math.abs(x-Math.round(x))<.005?Math.round(x).toLocaleString("en"):x.toFixed(2));
+ if(price==null){if(mg==null||mg<0||mg>=100)return out('<p class="mut">Enter a selling price, or a margin below 100%.</p>');const ex=cost/(1-mg/100);price=Math.ceil(ex/5)*5;n.push(`For a ${mg}% margin the price works out to ${f(ex)}, rounded up to ${f(price)}.`)}
+ const pr=price-cost;n.push(pr>0?`You make ${f(pr)} on each item (${(pr/price*100).toFixed(1)}% of the price).`:`Warning: at ${f(price)} you lose ${f(-pr)} on every item.`);
+ if(bud!=null){const u=Math.max(0,Math.floor((bud-oth)/cost)),spend=u*cost+oth,rev=u*price;
+  if(!u)n.push(`${f(bud)} is not enough for even one item after other costs.`);
+  else{n.push(`${f(bud)} buys ${u} items for ${f(u*cost)}${oth?` plus ${f(oth)} other costs`:""}, leaving ${f(bud-spend)}.`);
+   if(pr>0){const be=Math.ceil(spend/price);n.push(be>u?`Even if all ${u} sell you would not get your ${f(spend)} back (you take in ${f(rev)}).`:`Break-even: sell ${be} of ${u} to get ${f(spend)} back. If all sell you take in ${f(rev)} and make ${f(rev-spend)} profit.`)}}}
+ out(n.map(x=>`<div class="alert">${esc(x)}</div>`).join(""))}
+function notesV(){return `<div class="card"><h2>Notes</h2><textarea id="nt" rows="4" placeholder="Prices, plans, suppliers…"></textarea><p><button class="btn" onclick="addNote()">Save note</button></p></div>
+<div class="card">${S.notes.slice().reverse().map(n=>`<div style="padding:8px 0;border-bottom:1px solid var(--bd);white-space:pre-wrap">${esc(n.t)}<br><button class="btn g" style="padding:3px 8px;margin-top:4px" onclick="delNote('${n.id}')">Delete</button></div>`).join("")||'<p class="mut">No notes yet.</p>'}</div>`}
+function addNote(){const t=$("#nt").value.trim();if(!t)return;S.notes.push({id:uid(),t,date:today()});save();render()}
+function delNote(id){S.notes=S.notes.filter(n=>n.id!==id);save();render()}
+function more(){return `<div class="card"><h2>Backup</h2><p class="mut">Your data is saved only on this phone. Export a backup now and then, and before changing phones.${S.lastExport?`<br>Last backup: ${esc(S.lastExport.slice(0,10))}`:"<br>No backup yet."}</p>
+<p class="row"><button class="btn" onclick="exportData()">Export backup</button><label class="btn g" style="margin:0;text-align:center;color:var(--tx);font-size:15px">Import backup<input type="file" accept=".json,application/json" style="display:none" onchange="importData(event)"></label></p></div>
+<div class="card"><h2>My business</h2><label>Name</label><input id="bn" value="${esc(S.biz.name)}"><label>Currency symbol</label><input id="bc" value="${esc(S.biz.cur)}"><p><button class="btn" onclick="saveBiz()">Save</button></p></div>
+${inst?'<div class="card"><button class="btn" onclick="installApp()">Install AURA on this phone</button></div>':""}
+<div class="card"><h3>Danger zone</h3><p class="mut">Deletes everything saved on this phone.</p><p><button class="btn bad" onclick="wipe()">Delete all my data</button></p></div>`}
+function saveBiz(){S.biz.name=$("#bn").value.trim()||"My shop";S.biz.cur=$("#bc").value.trim()||"N$";save();render();toast("Saved")}
+function exportData(){const b=new Blob([JSON.stringify(S,null,1)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=`aura-backup-${today()}.json`;document.body.appendChild(a);a.click();a.remove();S.lastExport=new Date().toISOString();save();render()}
+function importData(ev){const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d||!d.biz||!["products","moves","tx"].every(k=>Array.isArray(d[k])))throw 0;
+ if(!confirm("Replace everything on this phone with this backup?"))return;S=Object.assign({notes:[],lastExport:null},d);save();render();toast("Backup restored")}catch(e){toast("That file is not an AURA backup")}};r.readAsText(f)}
+function wipe(){if(!confirm("Delete ALL data on this phone? This cannot be undone."))return;S={biz:{name:"My shop",cur:"N$"},products:[],moves:[],tx:[],notes:[],lastExport:null};save();render()}
+function installApp(){inst.prompt();inst=null;render()}
+const T=[["home","Home"],["money","Money"],["stock","Stock"],["notes","Notes"],["more","More"]];
+function render(){$("#biz").textContent=S.biz.name;$("#nav").innerHTML=T.map(t=>`<button class="${tab===t[0]?"on":""}" onclick="tab='${t[0]}';act=null;render();scrollTo(0,0)">${t[1]}</button>`).join("");$("#app").innerHTML={home,money,stock:stockV,notes:notesV,more}[tab]()}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();inst=e;if(tab==="more")render()});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+render();
+</script></body></html>
